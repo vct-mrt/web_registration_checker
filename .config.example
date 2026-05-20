@@ -1,0 +1,25 @@
+# Registration Checker Configuration
+
+# Check interval in hours
+CHECK_INTERVAL_HOURS=8
+
+# Timezone for timestamps
+TIMEZONE=US/Eastern
+
+# Timestamp format
+TIME_FORMAT=%m-%d-%Y %H:%M:%S
+
+# Log file path
+LOG_FILE=scrape.log
+
+# Tracker URLs file
+TRACKERS_FILE=trackers.txt
+
+# Closed registration indicators (comma-separated)
+CLOSED_INDICATORS=currently closed,not open,registration disabled,invite only
+
+# Discord bot display name
+DISCORD_USERNAME=Registration Checker
+
+# Discord bot avatar URL (optional)
+DISCORD_AVATAR_URL=

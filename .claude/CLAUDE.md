@@ -28,7 +28,7 @@ main.py                          Entry point, delegates to process.process()
 │   └── var.py                  Non-critical global constants (loads .env)
 ├── .env                        Secrets & sensitive config (gitignored)
 ├── .env.example                Template for .env
-├── trackers.txt                URLs to monitor (one per line, # for comments)
+├── trackers.txt                URLs to monitor (REQUIRED, one per line, # for comments)
 └── requirements.txt            Dependencies
 ```
 
@@ -51,7 +51,8 @@ Uses the `schedule` library for periodic job execution.
 ### src/url.py
 **Core business logic for registration checking.**
 - `load_urls(file_path)`: Reads URLs from file, skips blank lines and comments (`#`)
-  - Falls back to default URLs if file not found
+  - Raises `FileNotFoundError` if file not found (no default fallback)
+  - Raises `ValueError` if file contains no valid URLs
 - `check_single_url(url, closed_indicators)`: HTTP GET request + content inspection
   - Returns `(status_message, is_open)` tuple
   - Detects closed registrations by searching for indicators in response text

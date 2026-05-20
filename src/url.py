@@ -18,13 +18,35 @@ def load_urls(file_path):
                 if url and not url.startswith('#'):
                     urls.append(url)
     except FileNotFoundError:
-        print(f"Warning: File '{file_path}' not found. Using default URLs.")
-        urls = [
-            'https://drunkenslug.com/register',
-            'https://example.com/register1',
-            'https://example.com/register2'
-        ]
+        raise FileNotFoundError(f"Tracker file '{file_path}' not found. Please create it with URLs to monitor (one per line).")
+    if not urls:
+        raise ValueError(f"No URLs found in '{file_path}'. Add at least one URL (one per line).")
     return urls
+
+
+def add_url(file_path, new_url):
+    """Add a URL to the tracker file if not already present. Returns (success, message)."""
+    urls = load_urls(file_path)
+    if new_url in urls:
+        return False, f"{new_url} is already in the list."
+    with open(file_path, 'a') as f:
+        f.write(f"\n{new_url}")
+    return True, f"{new_url} added."
+
+
+def remove_url(file_path, target_url):
+    """Remove a URL from the tracker file. Returns (success, message)."""
+    urls = load_urls(file_path)
+    if target_url not in urls:
+        return False, f"{target_url} not found in the list."
+    with open(file_path, 'r') as f:
+        lines = f.readlines()
+    with open(file_path, 'w') as f:
+        for line in lines:
+            if line.strip() != target_url:
+                f.write(line)
+    return True, f"{target_url} removed."
+
 
 def check_single_url(url, closed_indicators):
     """
