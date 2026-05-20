@@ -1,32 +1,36 @@
 # Web Registration Checker
 
-**Language:** Python 3  
+**Language:** Python 3
 **Primary Purpose:** Monitor private torrent tracker websites for open registration periods and alert user when registrations become available.
 
 ## Project Overview
 
-Web Registration Checker is a background scheduler application that periodically checks specified tracker URLs for registration status. When registrations open, it logs the event and sends a Discord webhook notification.
+Web Registration Checker is a Discord bot that periodically checks specified tracker URLs for registration status. When registrations open, it logs the event and sends Discord notifications. Users can interact with the bot via commands to trigger checks, add/remove URLs.
 
 **Key Features:**
 - Periodic URL monitoring (configurable interval, default 8 hours)
 - Registration status detection based on content indicators
-- Discord webhook notifications (rich embeds)
+- Discord bot with commands (`!help`, `!refresh`, `!add`, `!remove`, `!list`, `!config`, `!setconfig`, `!interval`, `!timezone`, `!indicators`, `!addind`, `!removeind`, `!restart`)
+- Discord webhook notifications for open registrations (rich embeds)
 - Logging to `scrape.log`
-- Supports multiple URLs via `trackers.txt`
-- Environment-based configuration via `.env` file
+- Supports multiple URLs via `trackers.txt` (required)
+- Configuration split: `.config` for settings, `.env` for secrets
 
 ## Architecture
 
 ```
 main.py                          Entry point, delegates to process.process()
 ├── src/
-│   ├── process.py              Main scheduler, argument parsing
-│   ├── url.py                  HTTP requests & status detection
+│   ├── process.py              Bot startup, argument parsing
+│   ├── bot.py                  Discord bot (commands + background scheduler)
+│   ├── url.py                  HTTP requests, status detection, URL management
 │   ├── discord.py              Discord webhook notifications
 │   ├── log.py                  Log file management
 │   ├── time.py                 Timezone utilities
-│   └── var.py                  Non-critical global constants (loads .env)
-├── .env                        Secrets & sensitive config (gitignored)
+│   └── var.py                  Config loader (reads .config + .env)
+├── .config                     Non-secret settings (interval, timezone, indicators...)
+├── .config.example             Template for .config
+├── .env                        Secrets (bot token, webhook URL, channel ID)
 ├── .env.example                Template for .env
 ├── trackers.txt                URLs to monitor (REQUIRED, one per line, # for comments)
 └── requirements.txt            Dependencies
@@ -39,20 +43,37 @@ Simple entry point that imports and calls `src.process.process()`.
 
 ### src/process.py
 - `parse_arguments()`: Parses CLI args (default: `-f trackers.txt`)
-- `process()`: Orchestrates the application lifecycle
-  - Initializes logging
-  - Loads URLs from file
-  - Runs initial check immediately
-  - Schedules periodic checks every `CHECK_INTERVAL_HOURS`
-  - Runs event loop until interrupted
+- `process()`: Initializes logging, checks for bot token, starts Discord bot
 
-Uses the `schedule` library for periodic job execution.
+### src/bot.py
+**Discord bot with commands and background scheduler.**
+- `run_bot(file_path)`: Entry point — loads URLs, starts bot
+- Bot commands:
+  - `!refresh` — reload URLs from file + run check
+  - `!add <url>` — add URL to `trackers.txt`
+  - `!remove <url>` — remove URL from `trackers.txt`
+  - `!list` — show all monitored URLs
+  - `!config` — display all current config values
+  - `!setconfig <KEY> <value>` — change any `.config` key at runtime
+  - `!interval <hours>` — shortcut to change check interval + restart scheduler
+  - `!timezone <tz>` — change timezone (validates via pytz)
+  - `!indicators` — show closed registration indicators
+  - `!addind <text>` — add a closed indicator
+  - `!removeind <text>` — remove a closed indicator
+  - `!restart` — restart the bot process (`os.execv`)
+  - `!help` — list all commands
+- Config changes via commands persist to `.config` and reload `var` module via `importlib.reload()`
+- Default help command disabled (`help_command=None`), replaced by custom `!help`
+- Background task: `scheduled_check` runs `check_registration()` every `CHECK_INTERVAL_HOURS`
+- URLs and file_path stored as `bot.urls` and `bot.file_path`
 
 ### src/url.py
 **Core business logic for registration checking.**
 - `load_urls(file_path)`: Reads URLs from file, skips blank lines and comments (`#`)
   - Raises `FileNotFoundError` if file not found (no default fallback)
   - Raises `ValueError` if file contains no valid URLs
+- `add_url(file_path, new_url)`: Appends URL to tracker file. Returns `(success, message)`
+- `remove_url(file_path, target_url)`: Removes URL from tracker file. Returns `(success, message)`
 - `check_single_url(url, closed_indicators)`: HTTP GET request + content inspection
   - Returns `(status_message, is_open)` tuple
   - Detects closed registrations by searching for indicators in response text
@@ -77,15 +98,19 @@ Uses the `schedule` library for periodic job execution.
 - `get_current_time()`: Returns `datetime.now()` in Eastern timezone (`US/Eastern`)
 
 ### src/var.py
-Non-critical global constants. Loads `.env` via `python-dotenv` on import.
-- `LOG_FILE`: Path to log file (`scrape.log` in home directory)
+Loads config from `.config` (via `dotenv_values`) and secrets from `.env` (via `load_dotenv`).
+All values have hardcoded defaults as fallback.
+- `LOG_FILE`: Path to log file (default: `scrape.log`)
 - `CHECK_INTERVAL_HOURS`: Interval between checks (default: 8)
-- `TIMEZONE`: Eastern timezone object
-- `TIME_FORMAT`: Timestamp format (`"%m-%d-%Y %H:%M:%S"`)
-- `CLOSED_INDICATORS`: List of strings that indicate closed registrations
-- `DISCORD_WEBHOOK_URL`: From `.env` — Discord webhook endpoint
-- `DISCORD_USERNAME`: From `.env` — bot display name (default: `Registration Checker`)
-- `DISCORD_AVATAR_URL`: From `.env` — optional bot avatar URL
+- `TIMEZONE`: Timezone object (default: `US/Eastern`)
+- `TIME_FORMAT`: Timestamp format (default: `"%m-%d-%Y %H:%M:%S"`)
+- `TRACKERS_FILE`: Path to tracker URLs file (default: `trackers.txt`)
+- `CLOSED_INDICATORS`: List of strings parsed from comma-separated config value
+- `DISCORD_WEBHOOK_URL`: From `.env`
+- `DISCORD_USERNAME`: From `.config` (default: `Registration Checker`)
+- `DISCORD_AVATAR_URL`: From `.config` or `.env`
+- `DISCORD_BOT_TOKEN`: From `.env`
+- `DISCORD_CHANNEL_ID`: From `.env`
 
 ## Data Files
 
@@ -108,11 +133,19 @@ MM-DD-YYYY HH:MM:SS - [URL] - [Status]
 ## Dependencies
 
 - `requests`: HTTP requests (also used for Discord webhooks)
-- `python-dotenv`: Loads `.env` file into environment
+- `python-dotenv`: Loads `.env` and `.config` files
 - `pytz`: Timezone handling
-- `schedule`: Job scheduling library
+- `discord.py`: Discord bot framework
+- `schedule`: (legacy, kept in requirements.txt)
 
 ## Running the Application
+
+**Prerequisites:**
+1. Create a Discord bot on Developer Portal
+2. Enable **Message Content Intent** (Bot → Privileged Gateway Intents → Message Content Intent)
+3. Invite bot to server: `https://discord.com/oauth2/authorize?client_id=APP_ID&scope=bot&permissions=2048`
+4. Fill `.env` with `DISCORD_BOT_TOKEN`, `DISCORD_WEBHOOK_URL`, and `DISCORD_CHANNEL_ID`
+5. `pip install -r requirements.txt` (use `--break-system-packages` if no venv)
 
 **Basic usage:**
 ```bash
@@ -124,35 +157,29 @@ python main.py
 python main.py -f /path/to/urls.txt
 ```
 
-The application:
-1. Runs an immediate check
-2. Enters infinite scheduler loop
-3. Checks URLs every 8 hours
-4. Exits on `Ctrl+C`
-
-## Key Behaviors
-
-- Runs checks **sequentially** (one URL at a time)
-- Discord alerts sent synchronously per URL (webhook POST is fast)
-- Log file appends (never truncates)
-- Empty/comment lines in trackers.txt are **silently ignored**
-- URLs are checked **as-is** (no URL validation)
-- Registration status determined by **exact string matching** against `CLOSED_INDICATORS`
-- If registrations aren't explicitly closed, they're assumed **open**
+The bot connects to Discord and:
+1. Starts listening for commands
+2. Runs background checks every `CHECK_INTERVAL_HOURS`
+3. Exits on `Ctrl+C`
 
 ## Configuration
 
-**Sensitive config** (`.env` file — see `.env.example`):
-- `DISCORD_WEBHOOK_URL` → Discord channel webhook endpoint
+**Settings** (`.config` file — see `.config.example`):
+- `CHECK_INTERVAL_HOURS` → check frequency in hours
+- `TIMEZONE` → timezone for timestamps
+- `TIME_FORMAT` → timestamp format string
+- `LOG_FILE` → log file path
+- `TRACKERS_FILE` → tracker URLs file path
+- `CLOSED_INDICATORS` → comma-separated patterns indicating closed registration
 - `DISCORD_USERNAME` → bot display name
-- `DISCORD_AVATAR_URL` → bot avatar
+- `DISCORD_AVATAR_URL` → bot avatar URL
 
-**Non-critical globals** (`src/var.py`):
-- `CHECK_INTERVAL_HOURS` → change check frequency
-- `TIMEZONE` → change timezone for timestamps
-- `CLOSED_INDICATORS` → add/remove patterns that indicate closed registration
+**Secrets** (`.env` file — see `.env.example`):
+- `DISCORD_BOT_TOKEN` → bot authentication token
+- `DISCORD_WEBHOOK_URL` → webhook endpoint for registration alerts
+- `DISCORD_CHANNEL_ID` → channel for bot status messages
 
-Change tracker URLs by editing `trackers.txt` (one URL per line).
+Change tracker URLs by editing `trackers.txt` or via `!add`/`!remove` bot commands.
 
 ## Potential Issues & Considerations
 
@@ -166,4 +193,4 @@ Change tracker URLs by editing `trackers.txt` (one URL per line).
 
 ## Current Branch
 
-Branch: `discordWebHook` (working on Discord webhook integration feature)
+Branch: `discordWebHook` (Discord bot integration + webhook notifications)
