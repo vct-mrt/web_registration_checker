@@ -10,7 +10,7 @@ Web Registration Checker is a Discord bot that periodically checks specified tra
 **Key Features:**
 - Periodic URL monitoring (configurable interval, default 8 hours)
 - Registration status detection based on content indicators
-- Discord bot with commands (`!help`, `!refresh`, `!add`, `!remove`, `!list`, `!config`, `!setconfig`, `!interval`, `!timezone`, `!indicators`, `!addind`, `!removeind`, `!restart`)
+- Discord bot with slash commands (`/refresh`, `/add`, `/remove`, `/list`, `/config`, `/setconfig`, `/interval`, `/timezone`, `/indicators`, `/addind`, `/removeind`, `/restart`)
 - Discord webhook notifications for open registrations (rich embeds)
 - Logging to `scrape.log`
 - Supports multiple URLs via `trackers.txt` (required)
@@ -46,24 +46,24 @@ Simple entry point that imports and calls `src.process.process()`.
 - `process()`: Initializes logging, checks for bot token, starts Discord bot
 
 ### src/bot.py
-**Discord bot with commands and background scheduler.**
+**Discord bot with slash commands and background scheduler.**
 - `run_bot(file_path)`: Entry point — loads URLs, starts bot
-- Bot commands:
-  - `!refresh` — reload URLs from file + run check
-  - `!add <url>` — add URL to `trackers.txt`
-  - `!remove <url>` — remove URL from `trackers.txt`
-  - `!list` — show all monitored URLs
-  - `!config` — display all current config values
-  - `!setconfig <KEY> <value>` — change any `.config` key at runtime
-  - `!interval <hours>` — shortcut to change check interval + restart scheduler
-  - `!timezone <tz>` — change timezone (validates via pytz)
-  - `!indicators` — show closed registration indicators
-  - `!addind <text>` — add a closed indicator
-  - `!removeind <text>` — remove a closed indicator
-  - `!restart` — restart the bot process (`os.execv`)
-  - `!help` — list all commands
+- Uses `app_commands` (slash commands via `bot.tree.command()`), synced on first `on_ready`
+- Slash commands:
+  - `/refresh` — reload URLs from file + run check (uses `defer()` for long operations)
+  - `/add <new_url>` — add URL to `trackers.txt`
+  - `/remove <target_url>` — remove URL from `trackers.txt`
+  - `/list` — show all monitored URLs
+  - `/config` — display all current config values
+  - `/setconfig <key> <value>` — change any `.config` key at runtime
+  - `/interval <hours>` — shortcut to change check interval + restart scheduler
+  - `/timezone <tz>` — change timezone (validates via pytz)
+  - `/indicators` — show closed registration indicators
+  - `/addind <text>` — add a closed indicator
+  - `/removeind <text>` — remove a closed indicator
+  - `/restart` — restart the bot process (`os.execv`)
+- No custom help command — Discord shows slash command descriptions natively
 - Config changes via commands persist to `.config` and reload `var` module via `importlib.reload()`
-- Default help command disabled (`help_command=None`), replaced by custom `!help`
 - Background task: `scheduled_check` runs `check_registration()` every `CHECK_INTERVAL_HOURS`
 - URLs and file_path stored as `bot.urls` and `bot.file_path`
 
@@ -74,15 +74,22 @@ Simple entry point that imports and calls `src.process.process()`.
   - Raises `ValueError` if file contains no valid URLs
 - `add_url(file_path, new_url)`: Appends URL to tracker file. Returns `(success, message)`
 - `remove_url(file_path, target_url)`: Removes URL from tracker file. Returns `(success, message)`
-- `check_single_url(url, closed_indicators)`: HTTP GET request + content inspection
+- `check_single_url(url, closed_indicators)`: Multi-step registration detection
   - Returns `(status_message, is_open)` tuple
-  - Detects closed registrations by searching for indicators in response text
+  - Tries `/register` page first (derived from base URL), falls back to original URL
+  - Uses proper User-Agent header + 15s timeout
+  - Detection logic (three-state, conservative — only alerts on confirmed open):
+    1. Empty response (< 200 chars) → unknown, no alert
+    2. Cloudflare challenge detected → unknown, no alert
+    3. Closed indicators found (case-insensitive, includes built-in JSON patterns like `registrationMode":"CLOSED"`) → closed, no alert
+    4. Registration-related keywords found + no closed indicators → **open, alert sent**
+    5. No registration content detected → unknown, no alert
 - `check_registration(urls)`: Main check routine
-  - Gets formatted timestamp (Eastern timezone)
+  - Gets formatted timestamp (configurable timezone)
   - Checks each URL sequentially
-  - Prints results to console
-  - Logs results to file
-  - Calls `discord.send_discord_alert()` for open registrations
+  - Prints results to console, logs to file
+  - Calls `discord.send_discord_alert()` only for confirmed open registrations
+- Helper functions: `_get_registration_url()`, `_fetch_page()`, `_analyze_page()`, `_is_cloudflare_challenge()`, `_has_closed_indicators()`, `_has_open_content()`
 
 ### src/discord.py
 - `send_discord_alert(url: str) -> bool`: POSTs a rich embed to Discord webhook
@@ -179,17 +186,17 @@ The bot connects to Discord and:
 - `DISCORD_WEBHOOK_URL` → webhook endpoint for registration alerts
 - `DISCORD_CHANNEL_ID` → channel for bot status messages
 
-Change tracker URLs by editing `trackers.txt` or via `!add`/`!remove` bot commands.
+Change tracker URLs by editing `trackers.txt` or via `/add`/`/remove` bot commands.
 
 ## Potential Issues & Considerations
 
-1. **No request timeout**: `requests.get()` calls lack timeout parameter; can hang indefinitely
-2. **Broad "open" detection**: Assumes registrations are open unless a closed indicator is found; could trigger false positives
-3. **No SSL verification options**: Could fail on sites with cert issues
-4. **Duplicate notifications**: No deduplication; same URL checked twice = two alerts
-5. **Blocking I/O**: Sequential URL checking; slow URLs delay entire batch
-6. **No rate limiting**: No delays between requests to trackers
-7. **Discord webhook failure**: If webhook POST fails, only logged to console — no retry
+1. **No SSL verification options**: Could fail on sites with cert issues
+2. **Duplicate notifications**: No deduplication; same URL checked twice = two alerts
+3. **Blocking I/O**: Sequential URL checking; slow URLs delay entire batch
+4. **No rate limiting**: No delays between requests to trackers
+5. **Discord webhook failure**: If webhook POST fails, only logged to console — no retry
+6. **Cloudflare-protected sites**: Cannot check sites behind Cloudflare challenges (returns HTTP 403)
+7. **SPA-only sites**: Sites that render registration forms purely via client-side JS may show as "no registration content"
 
 ## Current Branch
 

@@ -14,7 +14,7 @@ TRACKERS_FILE = _config.get("TRACKERS_FILE", "trackers.txt")
 CLOSED_INDICATORS = [
     s.strip() for s in _config.get(
         "CLOSED_INDICATORS",
-        "Sorry! The Bar is closed,Sorry registrations are closed,Registrations are currently invite only"
+        "Sorry! The Bar is closed,Sorry registrations are closed,Registrations are currently invite only,Inscriptions fermées,inscriptions sont fermées,inscription fermée,sur invitation uniquement,par invitation uniquement,currently closed,not accepting registrations,registration disabled,signups are closed,invite only"
     ).split(",")
 ]
 
