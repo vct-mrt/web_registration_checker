@@ -1,8 +1,8 @@
 import requests
-import threading
 from src import log
 from src import var
 from src import time as app_time
+from src import discord
 
 def load_urls(file_path):
     """
@@ -68,7 +68,7 @@ def check_registration(urls):
 
         # Show alert if registrations are open
         if is_open:
-            threading.Thread(target=log.show_message_box, args=(url,)).start()
+            discord.send_discord_alert(url)
 
 
 def log_result(result, formatted_time):
